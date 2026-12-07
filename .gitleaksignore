@@ -17,3 +17,8 @@ c5ea99b2a7ff270b95ab99083ddcd2b05ea2865d:spikes/sabr-dash/resume-test.ts:generic
 92947e92be143a21d4b43daf803b27de8b76934e:spikes/sabr-dash/seek-fork-test.ts:generic-api-key:30
 c5ea99b2a7ff270b95ab99083ddcd2b05ea2865d:spikes/sabr-dash/seek-test.ts:generic-api-key:30
 92947e92be143a21d4b43daf803b27de8b76934e:spikes/sabr-dash/seek2-test.ts:generic-api-key:35
+
+# Upstream (mdbraber/owntube): User-Agent token, test-fixture en openbare YouTube-requestKey
+a05bebd24c11615acf15489e2c5e10b77b06485d:apps/web/src/lib/native-app.ts:generic-api-key:25
+7c1989a545b76ea5660457b1c9e4e6bb4c817525:feeds/hub/topic.test.ts:generic-api-key:5
+9ad43fd3e5d5a1ba5a8f9c7d429918fb3471a156:packages/youtube/src/potoken.ts:generic-api-key:20
