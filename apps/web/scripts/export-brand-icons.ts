@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { toFullBleedIcon } from "@owntube/brand-icon";
-import sharp from "sharp";
+import sharp, { type Color } from "sharp";
 import toIco from "to-ico";
 
 const PUBLIC_DIR = path.join(process.cwd(), "public");
@@ -164,7 +164,7 @@ async function exportTvAssets() {
  * is two layers, the opaque background and the wordmark on transparency, so
  * tvOS can give it its parallax when focused; the Top Shelf images are flat.
  */
-async function exportAppleTvImages(background: sharp.Color) {
+async function exportAppleTvImages(background: Color) {
   const dir = path.join(TV_ASSETS_DIR, "appletv");
   await fs.mkdir(dir, { recursive: true });
   const wordmarkSvg = await fs.readFile(
@@ -176,7 +176,7 @@ async function exportAppleTvImages(background: sharp.Color) {
       .resize({ width, height, fit: "inside" })
       .png()
       .toBuffer();
-  const canvas = (width: number, height: number, fill: sharp.Color) =>
+  const canvas = (width: number, height: number, fill: Color) =>
     sharp({ create: { width, height, channels: 4, background: fill } });
 
   for (const { name, width, height } of APPLE_TV_ICONS) {
