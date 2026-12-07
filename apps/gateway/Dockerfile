@@ -2,7 +2,14 @@
 #   docker build -f apps/gateway/Dockerfile -t owntube-gateway .
 # The gateway runs its TypeScript directly on Node's type stripping: no build step.
 
-FROM node:24-bookworm-slim AS deps
+FROM node:24-bookworm-slim AS base
+ARG OS_PATCH_DATE=unset
+RUN echo "OS-patches van ${OS_PATCH_DATE}" \
+  && apt-get update \
+  && apt-get -y upgrade \
+  && rm -rf /var/lib/apt/lists/*
+
+FROM base AS deps
 WORKDIR /app
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 RUN corepack enable && corepack prepare pnpm@9.15.9 --activate
@@ -13,9 +20,11 @@ COPY packages/playback/package.json packages/playback/package.json
 COPY packages/contracts/package.json packages/contracts/package.json
 RUN pnpm install --frozen-lockfile --prod --filter gateway...
 
-FROM node:24-bookworm-slim
+FROM base
 WORKDIR /app
 ENV NODE_ENV=production
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+      /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 COPY --from=deps /app /app
 COPY tsconfig.node.json ./
 COPY packages/youtube/src packages/youtube/src
