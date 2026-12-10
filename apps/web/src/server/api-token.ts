@@ -29,6 +29,17 @@ export const API_TOKEN_SCOPES = {
       "Add memos to videos and add those videos to a playlist — what the Slack workflow needs.",
     procedures: ["memos.add"],
   },
+  assistant: {
+    label: "Assistant (Matrix)",
+    description:
+      "Read the queue, watch history and new videos from subscriptions, and add videos to the queue — what the MindRoom Apps agent on Matrix needs. Cannot remove or clear anything.",
+    procedures: [
+      "queue.listDetailed",
+      "queue.add",
+      "history.list",
+      "subscriptions.mergedFeed",
+    ],
+  },
 } as const satisfies Record<
   string,
   { label: string; description: string; procedures: readonly string[] }
