@@ -1,0 +1,68 @@
+# haasieOS-deploy van OwnTube (fork-specifiek, zie FORK.md). Lokaal actief via COMPOSE_FILE=docker-compose.haasieos.yml in .env.
+services:
+  owntube-gateway:
+    container_name: owntube-gateway
+    image: ghcr.io/haasie/owntube-gateway:latest
+    pull_policy: always
+    restart: unless-stopped
+    environment:
+      GATEWAY_SIGNING_KEY: ${GATEWAY_SIGNING_KEY}
+      GATEWAY_EGRESS_FAMILY: ${GATEWAY_EGRESS_FAMILY:-ipv4}
+      GATEWAY_CACHE_DIR: /data/cache
+      GATEWAY_PO_TOKENS: ${GATEWAY_PO_TOKENS:-}
+      TZ: Europe/Amsterdam
+    volumes:
+      - owntube-gateway:/data
+    networks:
+      - cosmos-network
+    labels:
+      - "cosmos-auto-update=true"
+
+  owntube:
+    container_name: owntube
+    image: ghcr.io/haasie/owntube:latest
+    pull_policy: always
+    restart: unless-stopped
+    depends_on:
+      owntube-gateway:
+        condition: service_healthy
+    environment:
+      DATABASE_PATH: /app/apps/web/data/owntube.db
+      GATEWAY_URL: http://owntube-gateway:8080
+      GATEWAY_SIGNING_KEY: ${GATEWAY_SIGNING_KEY}
+      AUTH_SECRET: ${AUTH_SECRET}
+      AUTH_TRUST_HOST: "true"
+      AUTH_URL: ${AUTH_URL:-https://youtube.haasie.nl}
+      APP_BASE_URL: ${APP_BASE_URL:-https://youtube.haasie.nl}
+      OWNTUBE_WARM_INTERVAL_SEC: ${OWNTUBE_WARM_INTERVAL_SEC:-1200}
+      OWNTUBE_WARM_REGION: ${OWNTUBE_WARM_REGION:-NL}
+      OWNTUBE_WARM_LIMIT: 48
+      OWNTUBE_WARM_CHANNELS: "true"
+      OWNTUBE_WARM_CHANNEL_PAGES: "true"
+      OWNTUBE_WARM_SHORTS: "true"
+      OWNTUBE_WARM_HISTORY_CHANNELS: 32
+      OWNTUBE_WARM_SUBSCRIPTION_CHANNELS: 64
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      NEXT_TELEMETRY_DISABLED: "1"
+      TZ: Europe/Amsterdam
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    volumes:
+      - owntube-data:/app/apps/web/data
+    networks:
+      - cosmos-network
+    labels:
+      - "cosmos-auto-update=true"
+
+networks:
+  cosmos-network:
+    name: cosmos-network
+    external: true
+
+volumes:
+  owntube-data:
+  owntube-gateway:
