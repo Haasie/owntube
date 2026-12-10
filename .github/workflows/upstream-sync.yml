@@ -1,0 +1,112 @@
+name: Upstream-sync (mdbraber/owntube)
+
+# mdbraber/owntube is leidend; deze fork loopt mee en houdt alleen de
+# aanpassingen uit FORK.md. Dagelijks: staat upstream verder, dan wordt
+# upstream/main in een branch sync/upstream gemerged (merge, geen rebase, zodat
+# de fork-commits blijven staan), draait de volledige CI daarop en komt er een
+# issue met de link om de PR te openen. Workflows mogen in deze repo geen PR's
+# maken (instelling), vandaar het issue. Bij een conflict: ook een issue.
+
+on:
+  schedule:
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # branch sync/upstream pushen
+      actions: write # deploy.yml op die branch starten (een push met GITHUB_TOKEN doet dat niet zelf)
+      issues: write # melding met PR-link of conflict
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Upstream ophalen en vergelijken
+        id: cmp
+        run: |
+          git remote add upstream https://github.com/mdbraber/owntube.git
+          git fetch --no-tags upstream main
+          behind=$(git rev-list --count HEAD..upstream/main)
+          echo "behind=$behind" >> "$GITHUB_OUTPUT"
+          echo "upstream_sha=$(git rev-parse --short upstream/main)" >> "$GITHUB_OUTPUT"
+          echo "Fork loopt $behind commit(s) achter op upstream."
+
+      - name: Mergen in sync/upstream
+        id: merge
+        if: steps.cmp.outputs.behind != '0'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C sync/upstream
+          if git merge --no-ff --no-edit upstream/main -m "Merge mdbraber/owntube ${{ steps.cmp.outputs.upstream_sha }} in de fork"; then
+            echo "result=ok" >> "$GITHUB_OUTPUT"
+          else
+            {
+              echo "conflicts<<EOF"
+              git diff --name-only --diff-filter=U
+              echo "EOF"
+              echo "result=conflict"
+            } >> "$GITHUB_OUTPUT"
+            git merge --abort
+          fi
+
+      - name: Branch pushen en CI starten
+        id: push
+        if: steps.merge.outputs.result == 'ok'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Wijzigt upstream zelf .github/workflows, dan weigert GitHub de push met GITHUB_TOKEN.
+          if git push --force origin sync/upstream; then
+            gh workflow run deploy.yml --ref sync/upstream
+            echo "result=ok" >> "$GITHUB_OUTPUT"
+          else
+            echo "result=pushfail" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Melden
+        if: steps.merge.outputs.result != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ steps.push.outputs.result || steps.merge.outputs.result }}
+          BEHIND: ${{ steps.cmp.outputs.behind }}
+          SHA: ${{ steps.cmp.outputs.upstream_sha }}
+          CONFLICTS: ${{ steps.merge.outputs.conflicts }}
+          REPO: ${{ github.repository }}
+        run: |
+          title="Upstream-sync: mdbraber/owntube is $BEHIND commit(s) verder"
+          if [ "$RESULT" = ok ]; then
+            body="Upstream (\`$SHA\`) is zonder conflicten gemerged in \`sync/upstream\`; de CI draait daar nu.
+
+          1. Controleer de CI-run op [sync/upstream](https://github.com/$REPO/actions?query=branch%3Async%2Fupstream).
+          2. Open de PR: https://github.com/$REPO/compare/main...sync/upstream?expand=1
+          3. Check bij het mergen FORK.md: blijven alle fork-aanpassingen werken?"
+          elif [ "$RESULT" = pushfail ]; then
+            body="Upstream (\`$SHA\`) merget zonder conflict, maar de branch kon niet gepusht worden (waarschijnlijk wijzigt upstream .github/workflows; dat mag GITHUB_TOKEN niet). Doe de merge lokaal: \`git fetch upstream && git switch -c sync/upstream origin/main && git merge upstream/main && git push -u origin sync/upstream\`."
+          else
+            body="Upstream (\`$SHA\`) mergen gaf conflicten in:
+
+          \`\`\`
+          $CONFLICTS
+          \`\`\`
+
+          Los dit lokaal op: \`git fetch upstream && git switch -c sync/upstream origin/main && git merge upstream/main\`, en houd de fork-aanpassingen uit FORK.md intact."
+          fi
+          # Eén open sync-issue tegelijk: bijwerken in plaats van stapelen.
+          existing=$(gh issue list --repo "$REPO" --state open --label upstream-sync --json number -q '.[0].number')
+          if [ -n "$existing" ]; then
+            gh issue edit "$existing" --repo "$REPO" --title "$title" --body "$body"
+          else
+            gh label create upstream-sync --repo "$REPO" --color 0E8A16 --description "Meelopen met mdbraber/owntube" 2>/dev/null || true
+            gh issue create --repo "$REPO" --title "$title" --body "$body" --label upstream-sync
+          fi
