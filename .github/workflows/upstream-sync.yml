@@ -68,7 +68,7 @@ jobs:
         run: |
           # Wijzigt upstream zelf .github/workflows, dan weigert GitHub de push met GITHUB_TOKEN.
           if git push --force origin sync/upstream; then
-            gh workflow run deploy.yml --ref sync/upstream
+            gh workflow run deploy.yml --repo "${{ github.repository }}" --ref sync/upstream
             echo "result=ok" >> "$GITHUB_OUTPUT"
           else
             echo "result=pushfail" >> "$GITHUB_OUTPUT"
