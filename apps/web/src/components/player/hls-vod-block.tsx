@@ -19,10 +19,7 @@ import {
 import { readEngineStats } from "@/components/player/player-stats";
 import type { SponsorBlockChromeProps } from "@/components/player/player-types";
 import { useBackgroundPlayback } from "@/hooks/use-background-playback";
-import {
-  pickDashVideoFamily,
-  useDashPlayback,
-} from "@/hooks/use-dash-playback";
+import { dashVideoFamilies, useDashPlayback } from "@/hooks/use-dash-playback";
 import { useHlsVodPlayback } from "@/hooks/use-hls-vod-playback";
 import type { ScrubPreviewConfig } from "@/hooks/use-scrub-frame-preview";
 import { isIosLikeBrowser } from "@/lib/ios-playback";
@@ -86,6 +83,7 @@ export function HlsVodBlock({
   fullscreenAutoBestQuality = false,
   dvr = false,
   dash,
+  originalAudioLanguage,
 }: SponsorBlockChromeProps & {
   /** The signed HLS master playlist. */
   src: string;
@@ -114,6 +112,8 @@ export function HlsVodBlock({
   onToggleAutoplayNext: () => void;
   onPlayNext: () => void;
   scrubPreview?: ScrubPreviewConfig | null;
+  /** The video's original audio language; the native player's start track. */
+  originalAudioLanguage?: string | null;
   miniMode?: boolean;
   shortsMode?: boolean;
   shortsActive?: boolean;
@@ -165,10 +165,10 @@ export function HlsVodBlock({
       setDashDecision({ key: reactKey, src: null });
       return;
     }
-    const family = pickDashVideoFamily();
+    const families = dashVideoFamilies();
     setDashDecision({
       key: reactKey,
-      src: family ? `${dash}&family=${family}` : null,
+      src: families ? `${dash}&prefer=${families.join(",")}` : null,
     });
   }, [dash, reactKey, shortsMode, dashFailed, dvr]);
   const decided = dashDecision?.key === reactKey;
@@ -222,6 +222,7 @@ export function HlsVodBlock({
     shortsShouldPlay || miniShouldAutoplay || autoplay,
     emitPlaybackError,
     fallbackStart?.key === reactKey ? fallbackStart.bandwidthBps : undefined,
+    originalAudioLanguage,
   );
 
   const dashQuality = useDashPlayback(

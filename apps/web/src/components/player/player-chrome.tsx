@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   type ComponentProps,
   type MouseEvent as ReactMouseEvent,
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -64,6 +65,7 @@ import type {
 } from "@/components/player/player-types";
 import { UnmutePrompt } from "@/components/player/player-unmute-prompt";
 import { ScrubPreviewStage } from "@/components/player/scrub-preview";
+import { ShortcutsDialog } from "@/components/player/shortcuts-dialog";
 import {
   playPreviousFromQueue,
   readQueueHistory,
@@ -77,7 +79,6 @@ import { castSourceUrl, useCastHandoff } from "@/hooks/use-cast-handoff";
 import { useSponsorBlockAutoSkip } from "@/hooks/use-sponsorblock-auto-skip";
 import { backOrHome } from "@/lib/in-app-back";
 import { cn } from "@/lib/utils";
-import { chapterIndexAt } from "@/lib/video-chapters";
 import { previousAction } from "@/lib/watch-queue-nav";
 import { watchHref } from "@/lib/yt-routes";
 
@@ -263,6 +264,22 @@ export function PlayerChrome({
     return () => window.clearTimeout(t);
   }, [adapter.paused]);
 
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const closeShortcuts = useCallback(() => setShortcutsOpen(false), []);
+  // A key without a visible control says what it did ("1.5×", "Captions on").
+  const [keyNote, setKeyNote] = useState<{ text: string; tick: number } | null>(
+    null,
+  );
+  useEffect(() => {
+    if (!keyNote) return;
+    const t = window.setTimeout(() => setKeyNote(null), 900);
+    return () => window.clearTimeout(t);
+  }, [keyNote]);
+  const showKeyNote = useCallback(
+    (text: string) => setKeyNote({ text, tick: Date.now() }),
+    [],
+  );
+
   const {
     hold2xUi,
     suppressNextClickRef,
@@ -286,6 +303,19 @@ export function PlayerChrome({
     globalShortcuts: !miniMode && !shortsMode,
     onPrevious: showPrevNext ? playPrevious : undefined,
     onNext: showPrevNext && nextUp ? onPlayNext : undefined,
+    onToggleCaptions:
+      captions.kind === "tracks"
+        ? () => {
+            const on = captions.activeIndex === null;
+            captions.setActive(on ? 0 : null);
+            showKeyNote(on ? "Captions on" : "Captions off");
+          }
+        : undefined,
+    chapters,
+    onShowShortcuts:
+      !miniMode && !shortsMode ? () => setShortcutsOpen(true) : undefined,
+    shortcutsOpen,
+    onNote: showKeyNote,
   });
 
   useEffect(() => {
@@ -457,10 +487,6 @@ export function PlayerChrome({
   const chromeShown =
     (shortsMode || visible || (mouseOver && !fsActive)) && !hold2xUi;
   const captionText = captions.kind === "tracks" ? captions.activeText : null;
-  const currentChapterTitle =
-    chapters.length > 1
-      ? (chapters[chapterIndexAt(chapters, seekPos)]?.title ?? null)
-      : null;
 
   return (
     <>
@@ -615,6 +641,17 @@ export function PlayerChrome({
           }
         />
       ) : null}
+
+      {keyNote && !miniMode && !shortsMode ? (
+        <div
+          key={keyNote.tick}
+          className="pointer-events-none absolute left-1/2 top-[12%] z-30 -translate-x-1/2 rounded-md bg-black/60 px-3 py-1.5 text-sm font-medium text-white animate-[ot-fade-in_120ms_ease-out]"
+          aria-live="polite"
+        >
+          {keyNote.text}
+        </div>
+      ) : null}
+      <ShortcutsDialog open={shortcutsOpen} onClose={closeShortcuts} />
 
       {/* Desktop: after play/pause, the icon pops in the center and fades. */}
       {!coarse && !hold2xUi && !shortsMode && !miniMode ? (
@@ -1001,19 +1038,6 @@ export function PlayerChrome({
                     </>
                   )}
                 </span>
-                {currentChapterTitle ? (
-                  <>
-                    <span aria-hidden className="text-white/40">
-                      ·
-                    </span>
-                    <span
-                      className="line-clamp-1 max-w-[14rem] truncate text-white/90 sm:max-w-[22rem]"
-                      title={currentChapterTitle}
-                    >
-                      {currentChapterTitle}
-                    </span>
-                  </>
-                ) : null}
               </span>
 
               {behindLiveEdge ? (
@@ -1063,7 +1087,7 @@ export function PlayerChrome({
                     className="relative hidden h-9 w-9 items-center justify-center rounded-full transition hover:bg-white/15 sm:flex"
                     aria-label="Subtitles / captions"
                     aria-pressed={captions.activeIndex !== null}
-                    title="Subtitles"
+                    title="Subtitles (C)"
                   >
                     <CaptionsIcon className="h-6 w-6" />
                     {/* On: YouTube's line under CC. */}
@@ -1122,7 +1146,7 @@ export function PlayerChrome({
                       cinemaMode ? "Exit cinema mode" : "Enter cinema mode"
                     }
                     aria-pressed={cinemaMode}
-                    title="Cinema (C)"
+                    title="Cinema (T)"
                   >
                     <CinemaIcon className="h-6 w-6" active={cinemaMode} />
                   </button>
