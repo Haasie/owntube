@@ -87,6 +87,7 @@ const POLICY = {
   search: { ttl: 6 * HOUR, stale: 24 * HOUR },
   suggestions: { ttl: 24 * HOUR, stale: 7 * 24 * HOUR },
   comments: { ttl: 30 * MINUTE, stale: 24 * HOUR },
+  commentReplies: { ttl: 30 * MINUTE, stale: 24 * HOUR },
   playlist: { ttl: 30 * MINUTE, stale: 24 * HOUR },
   live: { ttl: 5 * MINUTE, stale: HOUR },
   resolve: { ttl: 7 * 24 * HOUR, stale: 30 * 24 * HOUR },
@@ -288,6 +289,19 @@ export function apiRoutes(
     );
   });
 
+  app.get("/api/comments/replies", (c) => {
+    const parsed = continuationSchema
+      .optional()
+      .safeParse(c.req.query("token") || undefined);
+    const token = parsed.success ? parsed.data : undefined;
+    if (!token) return c.json({ error: "missing token" }, 400);
+    return answer(c, () =>
+      cached(c, "commentReplies", `replies:${token}`, () =>
+        catalog.commentReplies(token),
+      ),
+    );
+  });
+
   app.get("/api/channel/:id", (c) => {
     const id = c.req.param("id");
     const tab = channelTabSchema.safeParse(c.req.query("tab") ?? "videos");
@@ -304,16 +318,24 @@ export function apiRoutes(
   app.get("/api/search", (c) => {
     const q = z.string().trim().min(1).max(200).safeParse(c.req.query("q"));
     const date = uploadDateSchema.optional().safeParse(c.req.query("date"));
-    if (!q.success || !date.success)
-      return c.json({ error: "bad query or date" }, 400);
+    const type = z.enum(["channel"]).optional().safeParse(c.req.query("type"));
+    if (!q.success || !date.success || !type.success)
+      return c.json({ error: "bad query, date or type" }, 400);
     const next = continuation(c);
     const uploadDate = date.data;
+    const channels = type.data === "channel";
     return answer(c, () =>
-      cached(c, "search", `${q.data}:${uploadDate ?? ""}:${next ?? ""}`, () =>
-        catalog.search(q.data, {
-          ...(uploadDate ? { uploadDate } : {}),
-          ...(next ? { continuation: next } : {}),
-        }),
+      cached(
+        c,
+        "search",
+        // Video searches keep their existing keys.
+        `${channels ? "channel:" : ""}${q.data}:${uploadDate ?? ""}:${next ?? ""}`,
+        () =>
+          catalog.search(q.data, {
+            ...(uploadDate ? { uploadDate } : {}),
+            ...(channels ? { channels } : {}),
+            ...(next ? { continuation: next } : {}),
+          }),
       ),
     );
   });

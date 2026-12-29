@@ -3,6 +3,8 @@ import type { VideoDetail as GatewayVideoDetail } from "@owntube/contracts/model
 import type {
   ChannelPageInput,
   ChannelPageResult,
+  CommentRepliesInput,
+  CommentRepliesResult,
   LiveInput,
   LiveVideosResult,
   RelatedVideosResult,
@@ -154,6 +156,22 @@ export async function fetchVideoComments(
   };
 }
 
+export async function fetchCommentReplies(
+  input: CommentRepliesInput,
+  opts: CacheMode = {},
+): Promise<CommentRepliesResult> {
+  const page = await call(() =>
+    gateway().commentReplies(input.token, {
+      ...(input.continuation ? { continuation: input.continuation } : {}),
+      ...opts,
+    }),
+  );
+  return {
+    comments: page.comments.map(toUnifiedComment),
+    continuation: page.continuation ?? null,
+  };
+}
+
 export async function searchVideos(
   input: SearchVideosInput,
 ): Promise<SearchVideosResult> {
@@ -169,6 +187,12 @@ export async function searchVideos(
     channels: page.channels.map(toUnifiedChannel),
     continuation: page.continuation ?? null,
   };
+}
+
+/** Channels matching `q` (YouTube's channel search), in YouTube's order. */
+export async function searchChannels(q: string) {
+  const page = await call(() => gateway().search(q, { channels: true }));
+  return page.channels.map(toUnifiedChannel);
 }
 
 /** YouTube's Live page: streams live now. */

@@ -230,19 +230,31 @@ export class Catalog {
     };
   }
 
-  /** `uploadDate` narrows to recent uploads; a continuation carries its query's filters. */
+  /**
+   * `uploadDate` narrows to recent uploads; `channels` finds channels only
+   * (YouTube's channel filter) instead of mostly videos. A continuation
+   * carries its query's filters.
+   */
   async search(
     query: string,
-    options: { uploadDate?: UploadDate; continuation?: string } = {},
+    options: {
+      uploadDate?: UploadDate;
+      channels?: boolean;
+      continuation?: string;
+    } = {},
   ): Promise<SearchResult> {
     const yt = await this.#yt();
-    const { uploadDate, continuation } = options;
+    const { uploadDate, channels, continuation } = options;
+    const filters = {
+      ...(uploadDate ? { upload_date: uploadDate } : {}),
+      ...(channels ? { type: "channel" as const } : {}),
+    };
     const root = continuation
       ? await this.#continue(yt, "/search", continuation)
       : (
           await yt.search(
             query,
-            uploadDate ? { upload_date: uploadDate } : undefined,
+            Object.keys(filters).length > 0 ? filters : undefined,
           )
         ).page;
     const items = collectItems(root);
@@ -301,6 +313,18 @@ export class Catalog {
             sort === "new" ? "NEWEST_FIRST" : "TOP_COMMENTS",
           )
         ).page;
+    const comments = collectComments(root);
+    const next = findContinuation(root);
+    return { comments, ...(next ? { continuation: next } : {}) };
+  }
+
+  /** A comment thread's replies, from the thread's replies continuation token; `continuation` pages further. */
+  async commentReplies(
+    token: string,
+    continuation?: string,
+  ): Promise<CommentPage> {
+    const yt = await this.#yt();
+    const root = await this.#continue(yt, "/next", continuation ?? token);
     const comments = collectComments(root);
     const next = findContinuation(root);
     return { comments, ...(next ? { continuation: next } : {}) };
@@ -574,6 +598,26 @@ function storyboardOf(storyboards: unknown): { storyboard?: Storyboard } {
   };
 }
 
+/**
+ * The token that fetches a thread's replies: a continuation item sitting in
+ * the thread's replies data (YouTube ships one whether or not a first batch
+ * of replies is prepopulated).
+ */
+function repliesContinuationOf(
+  thread: YTNodes.CommentThread,
+): string | undefined {
+  const data = thread.comment_replies_data;
+  if (!data) return undefined;
+  for (const item of [...data.sub_threads, ...data.contents]) {
+    if (item instanceof YTNodes.ContinuationItem) {
+      const token = (item.endpoint?.payload as { token?: string } | undefined)
+        ?.token;
+      if (token) return token;
+    }
+  }
+  return undefined;
+}
+
 function collectComments(root: unknown): Comment[] {
   const out: Comment[] = [];
   const stack: unknown[] = [root];
@@ -586,6 +630,7 @@ function collectComments(root: unknown): Comment[] {
       const c = node.comment;
       const likes = parseCount(c.like_count);
       const replies = parseCount(c.reply_count);
+      const repliesToken = repliesContinuationOf(node);
       out.push({
         commentId: c.comment_id,
         author: {
@@ -597,6 +642,7 @@ function collectComments(root: unknown): Comment[] {
         ...(c.published_time ? { publishedText: c.published_time } : {}),
         ...(likes ? { likes } : {}),
         ...(replies ? { replyCount: replies.value } : {}),
+        ...(repliesToken ? { repliesContinuation: repliesToken } : {}),
         isPinned: c.is_pinned,
         byChannelOwner: c.author_is_channel_owner ?? false,
       });
